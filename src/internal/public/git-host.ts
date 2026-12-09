@@ -17,6 +17,8 @@ export const gitHost = defineProvider({
   resourceTypes: {
     organization: defineResourceType({
       module: "organizations",
+      label: "Organizations",
+      description: "Organizations on the host that own repositories",
       spec: v.object({ name: v.string() }),
       resource: v.object({ id: v.string(), name: v.string(), url: v.string() }),
       changes: v.object({}),
@@ -31,6 +33,8 @@ export const gitHost = defineProvider({
     }),
     repository: defineResourceType({
       module: "repositories",
+      label: "Repositories",
+      description: "Git repositories in the organizations, created with a protected default branch",
       spec: v.object({ organization: v.string(), name: v.string(), visibility, defaultBranch: v.string() }),
       resource: v.object({
         id: v.string(),
