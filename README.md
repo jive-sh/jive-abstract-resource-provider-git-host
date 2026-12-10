@@ -16,12 +16,41 @@ This package is a library with no sign-in and no CLI. Signing in, the gate that 
 | Type | Label | Module | Is | Permissions |
 | --- | --- | --- | --- | --- |
 | `organization` | Organizations | `organizations` | An organization on the host that owns repositories | `read` (get, list), `administer` (create, update, remove) |
-| `repository` | Repositories | `repositories` | A git repository, created with its default branch protected | `read` (get, list, `archiveLink`, `sourceWriteAccess`), `provision` (create), `administer` (update, remove), `write-source` (`dispatchLockPreparation`, `commitSource`) |
+| `repository` | Repositories | `repositories` | A git repository, created with its default branch protected | `read` (get, list, `archiveLink`, `checkRuns`, `sourceWriteAccess`), `provision` (create), `administer` (update, remove), `write-source` (`dispatchLockPreparation`, `commitSource`) |
 
 An organization's id is its name. A repository's id is `<organization>/<name>`, so a grant on an organization reaches
 every repository in it. A repository is created with force pushes to and deletion of its default branch refused,
 administrators included; where the host's plan can't do that, `create` refuses the repository rather than answering it
 ready. `update` can rename a repository or make it public, so it needs `administer`, which a deploy job is never given.
+
+### Check runs
+
+`repositories.checkRuns({ id, ref, pin })` reads every check run the host lists for one ref of the repository. The ref is
+a branch, a tag or a whole commit hash.
+
+```ts
+const answer = await ctx.runAction(components.github.repositories.checkRuns, {
+  connection,
+  caller: { holder: "workflow:release", organization },
+  id: "acme/site",
+  ref: "f085c979c0f1c2f4fabed816cc5bf7538db2da75",
+});
+// { status: "found", runs: [{ name: "build", status: "completed", conclusion: "success", title: null, summary: null }] }
+// { status: "missing" }: no such repository or commit, or a pinned repository that no longer matches the pin
+// { status: "refused", reason: "workflow:release has no grant of \"read\" on the repository \"acme/site\"" }
+```
+
+Each run has its `name`, the host's own words for its `status` and its `conclusion` (null until it completes), and the
+`title` and `summary` of its result where the run gives them. A connector reads every page of the host's listing, so
+`runs` always holds every check run the host lists for the ref, never some of them. A listing that changes while it is
+read is refused, and the caller asks again.
+
+It needs `read` on the repository, as `archiveLink` does. Either grant works:
+
+- `read` on the repository's id, which permits whichever repository has that name when the call is made;
+- `read` pinned to the repository's immutable id. The call then passes `pin: { repositoryImmutableId, ownerImmutableId }`.
+  The connector checks that the host's repository and owner ids and the repository's owner and name still match before
+  it reads, and answers `missing` when they don't.
 
 The definition is in `src/internal/public/git-host.ts`.
 

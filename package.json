@@ -3,7 +3,7 @@
   "license": "MIT",
   "name": "jive-abstract-resource-provider-git-host",
   "description": "The Jive resource provider for git hosts: organizations and their repositories. It declares each resource type with its validators, permissions and functions, and jive-connector-<system> packages implement it.",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "peerDependencies": {
     "convex": "^1.48.0",

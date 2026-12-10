@@ -6,6 +6,9 @@ const repositoryId = segmentedId({ parts: [{ name: "organization", allowed: /^[A
 
 const visibility = v.union(v.literal("public"), v.literal("private"));
 
+/** The host's own lasting ids of a repository and its owner, which a read under a grant pinned to that repository names. */
+const repositoryPin = v.object({ repositoryImmutableId: v.string(), ownerImmutableId: v.string() });
+
 /**
  * A git host: the organizations it has and the repositories in them. A repository is created with its default branch
  * protected against force pushes and deletion, administrators included (Alex, 2026-11-30: "some kind of protected
@@ -64,12 +67,33 @@ export const gitHost = defineProvider({
       operations: {
         /** A short-lived archive address. A pinned read verifies both immutable IDs and requires a full commit SHA. */
         archiveLink: {
-          args: {
-            ref: v.string(),
-            pin: v.optional(v.object({ repositoryImmutableId: v.string(), ownerImmutableId: v.string() })),
-          },
+          args: { ref: v.string(), pin: v.optional(repositoryPin) },
           returns: v.union(
             v.object({ status: v.literal("issued"), url: v.string(), expiresAt: v.union(v.number(), v.null()) }),
+            v.object({ status: v.literal("missing") }),
+          ),
+          requires: "read",
+        },
+        /**
+         * Every check run the host lists for a ref (a branch, a tag or a whole commit hash), never a partial list. A
+         * pinned read verifies both immutable IDs and the repository's current owner and name before it reads.
+         */
+        checkRuns: {
+          args: { ref: v.string(), pin: v.optional(repositoryPin) },
+          returns: v.union(
+            v.object({
+              status: v.literal("found"),
+              runs: v.array(v.object({
+                name: v.string(),
+                /** The host's word for where the run is: `queued`, `in_progress`, `completed` and the like. */
+                status: v.string(),
+                /** The host's word for how a completed run ended (`success`, `failure`, `cancelled` and the like); null before. */
+                conclusion: v.union(v.string(), v.null()),
+                /** The run's own one-line report and summary of its result, when it gives them. */
+                title: v.union(v.string(), v.null()),
+                summary: v.union(v.string(), v.null()),
+              })),
+            }),
             v.object({ status: v.literal("missing") }),
           ),
           requires: "read",
