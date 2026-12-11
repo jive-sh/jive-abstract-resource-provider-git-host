@@ -9,6 +9,24 @@ const visibility = v.union(v.literal("public"), v.literal("private"));
 /** The host's own lasting ids of a repository and its owner, which a read under a grant pinned to that repository names. */
 const repositoryPin = v.object({ repositoryImmutableId: v.string(), ownerImmutableId: v.string() });
 
+/** Trusted pipeline issuer metadata supplied by the installed connector. Claim names describe the signed token. */
+export interface GitHostPipelineIdentity {
+  readonly issuer: string;
+  readonly jwksUrl: string;
+  readonly claims: {
+    readonly repository: string;
+    readonly repositoryId: string;
+    readonly repositoryOwnerId: string;
+    readonly workflowRef: string;
+    readonly jobWorkflowRef: string;
+    readonly ref: string;
+    readonly refProtected: string;
+    readonly eventName: string;
+    readonly runnerEnvironment: string;
+    readonly environment: string;
+  };
+}
+
 /**
  * A git host: the organizations it has and the repositories in them. A repository is created with its default branch
  * protected against force pushes and deletion, administrators included (Alex, 2026-11-30: "some kind of protected
@@ -43,6 +61,8 @@ export const gitHost = defineProvider({
         id: v.string(),
         /** The host's own lasting id, which a grant may pin: a name can be given to another repository later. */
         immutableId: v.string(),
+        /** The host's lasting id of the account that currently owns this repository. */
+        ownerImmutableId: v.string(),
         organization: v.string(),
         name: v.string(),
         visibility,

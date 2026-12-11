@@ -23,6 +23,13 @@ every repository in it. A repository is created with force pushes to and deletio
 administrators included; where the host's plan can't do that, `create` refuses the repository rather than answering it
 ready. `update` can rename a repository or make it public, so it needs `administer`, which a deploy job is never given.
 
+A repository also reports `immutableId` and `ownerImmutableId`, the host's lasting IDs for the repository and its
+current owner. Deploy authorization can bind both IDs to the selected repository so a transfer invalidates the binding.
+
+A connector that supports pipeline deployment declares `GitHostPipelineIdentity`. This describes its trusted OIDC
+issuer, public signing-key URL and signed claim names. The consumer selects the descriptor from the installed
+connector before verifying a token.
+
 ### Check runs
 
 `repositories.checkRuns({ id, ref, pin })` reads every check run the host lists for one ref of the repository. The ref is
