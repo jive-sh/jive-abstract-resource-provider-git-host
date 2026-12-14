@@ -1,7 +1,7 @@
 # jive-abstract-resource-provider-git-host
 
 The Jive resource provider for git hosts. It defines what every git host looks like to Jive: its resource types
-(organizations and the repositories in them), the fields each one takes and returns, the permissions a grant can give
+(organizations, the repositories in them and their pull requests), the fields each one takes and returns, the permissions a grant can give
 on it, and the functions a connector exposes for it. A connector for a real system, such as `jive-connector-github`,
 implements it, so an organization's workflows reach every git host the same way, and the Jive app shows the same names
 for these resources on every git host connector's page.
@@ -17,6 +17,7 @@ This package is a library with no sign-in and no CLI. Signing in, the gate that 
 | --- | --- | --- | --- | --- |
 | `organization` | Organizations | `organizations` | An organization on the host that owns repositories | `read` (get, list), `administer` (create, update, remove) |
 | `repository` | Repositories | `repositories` | A git repository, created with its default branch protected | `read` (get, list, `archiveLink`, `checkRuns`, `sourceWriteAccess`), `provision` (create), `administer` (update, remove), `write-source` (`dispatchLockPreparation`, `commitSource`) |
+| `pullRequest` | Pull requests | `pullRequests` | A proposal to merge one branch of a repository into another | `read` (get, list), `write-source` (create, update, remove) |
 
 An organization's id is its name. A repository's id is `<organization>/<name>`, so a grant on an organization reaches
 every repository in it. A repository is created with force pushes to and deletion of its default branch refused,
@@ -29,6 +30,39 @@ current owner. Deploy authorization can bind both IDs to the selected repository
 A connector that supports pipeline deployment declares `GitHostPipelineIdentity`. This describes its trusted OIDC
 issuer, public signing-key URL and signed claim names. The consumer selects the descriptor from the installed
 connector before verifying a token.
+
+### Pull requests
+
+A pull request's id is `<organization>/<repository>/<number>`, such as `acme/site/12`. An id can't hold `#`, so the
+number is a third part. Grants on a pull request are their own: a grant on the repository `acme/site` reaches none of
+its pull requests.
+
+- `create({ spec: { organization, repository, head, base, title, body, draft } })` opens a pull request from the branch
+  `head` of the repository into its branch `base`. It needs `write-source` on the repository's id as a pull request
+  grant (`{ resourceType: "pullRequest", instance: "acme/site", permission: "write-source" }`), since the pull request
+  has no id yet. When an open pull request from `head` into `base` already exists, `create` answers it `ready` as it
+  is and changes nothing.
+- `get({ id })` reads one, open or not. `list({ parent: { organization, repository, head } })` reads the repository's
+  open pull requests, only those from `head` when it is given; like every listing, it needs `read` on `*`.
+- `update({ id, changes: { title, body, state } })` changes its title or description, or closes (`"closed"`) or reopens
+  (`"open"`) it. It never merges.
+- `remove` refuses: a host never deletes a pull request. Close it with `update` instead.
+
+A pull request answers `state` `open`, `closed` or `merged`, and `headCommit`, the commit of its head branch the host
+last saw. Its checks are that commit's check runs, read with `repositories.checkRuns({ id: "acme/site", ref:
+headCommit })`, which needs `read` on the repository. `write-source` is the permission for writing because opening,
+editing and closing a pull request proposes changes to the repository's source, as `commitSource` writes them, and
+merges nothing into it.
+
+```ts
+const opened = await ctx.runAction(components.github.pullRequests.create, {
+  connection,
+  caller: { holder: "workflow:release", organization },
+  spec: { organization: "acme", repository: "site", head: "fix-links", base: "main", title: "Fix links", body: "", draft: false },
+});
+// { status: "ready", resource: { id: "acme/site/12", number: 12, state: "open", headCommit: "f085c97…", url: "https://…", … } }
+// { status: "refused", reason: "workflow:release has no grant of \"write-source\" on the pullRequest \"acme/site\"" }
+```
 
 ### Check runs
 

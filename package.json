@@ -2,8 +2,8 @@
   "$schema": "./package.schema.json",
   "license": "MIT",
   "name": "jive-abstract-resource-provider-git-host",
-  "description": "The Jive resource provider for git hosts: organizations and their repositories. It declares each resource type with its validators, permissions and functions, and jive-connector-<system> packages implement it.",
-  "version": "0.3.0",
+  "description": "The Jive resource provider for git hosts: organizations, their repositories and their pull requests. It declares each resource type with its validators, permissions and functions, and jive-connector-<system> packages implement it.",
+  "version": "0.4.0",
   "type": "module",
   "peerDependencies": {
     "convex": "^1.48.0",

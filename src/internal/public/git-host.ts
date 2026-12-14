@@ -4,6 +4,16 @@ import { defineProvider, defineResourceType, segmentedId, type ProviderComponent
 const organizationId = segmentedId({ parts: [{ name: "organization", allowed: /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/ }], ignoresCase: true, reach: "organization" });
 const repositoryId = segmentedId({ parts: [{ name: "organization", allowed: /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/ }, { name: "name", allowed: /^(?!\.{1,2}$)[A-Za-z0-9._-]{1,100}$/ }], ignoresCase: true, reach: "organization" });
 
+const pullRequestId = segmentedId({
+  parts: [
+    { name: "organization", allowed: /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/ },
+    { name: "repository", allowed: /^(?!\.{1,2}$)[A-Za-z0-9._-]{1,100}$/ },
+    { name: "number", allowed: /^[1-9][0-9]{0,9}$/ },
+  ],
+  ignoresCase: true,
+  reach: "organization",
+});
+
 const visibility = v.union(v.literal("public"), v.literal("private"));
 
 /** The host's own lasting ids of a repository and its owner, which a read under a grant pinned to that repository names. */
@@ -28,10 +38,10 @@ export interface GitHostPipelineIdentity {
 }
 
 /**
- * A git host: the organizations it has and the repositories in them. A repository is created with its default branch
- * protected against force pushes and deletion, administrators included (Alex, 2026-11-30: "some kind of protected
- * branches setup that occurs when provisioning a code repo"). Where the host's plan refuses that, `create` refuses the
- * repository rather than answering it ready.
+ * A git host: the organizations it has, the repositories in them and their pull requests. A repository is created with
+ * its default branch protected against force pushes and deletion, administrators included (Alex, 2026-11-30: "some
+ * kind of protected branches setup that occurs when provisioning a code repo"). Where the host's plan refuses that,
+ * `create` refuses the repository rather than answering it ready.
  */
 export const gitHost = defineProvider({
   kind: "git-host",
@@ -150,6 +160,59 @@ export const gitHost = defineProvider({
           requires: "write-source",
         },
       },
+    }),
+    pullRequest: defineResourceType({
+      module: "pullRequests",
+      label: "Pull requests",
+      description: "Proposals to merge one branch of a repository into another, and the commit their checks run on",
+      spec: v.object({
+        organization: v.string(),
+        repository: v.string(),
+        /** The branch of the same repository whose commits are proposed. */
+        head: v.string(),
+        /** The branch they would be merged into. */
+        base: v.string(),
+        title: v.string(),
+        body: v.string(),
+        draft: v.boolean(),
+      }),
+      resource: v.object({
+        id: v.string(),
+        organization: v.string(),
+        repository: v.string(),
+        number: v.number(),
+        title: v.string(),
+        body: v.union(v.string(), v.null()),
+        /** `merged` once it was merged, which the host also reports as closed. */
+        state: v.union(v.literal("open"), v.literal("closed"), v.literal("merged")),
+        draft: v.boolean(),
+        head: v.string(),
+        /** The head branch's commit the host last saw: the ref `repositories.checkRuns` reads its checks at. */
+        headCommit: v.string(),
+        base: v.string(),
+        url: v.string(),
+      }),
+      changes: v.object({ title: v.optional(v.string()), body: v.optional(v.string()), state: v.optional(v.union(v.literal("open"), v.literal("closed"))) }),
+      /** A listing is of the repository's open pull requests, only those from `head` when it is given. */
+      parent: v.object({ organization: v.string(), repository: v.string(), head: v.optional(v.string()) }),
+      id: pullRequestId,
+      // A pull request has no id before it exists, so creating one is decided on the repository it is opened in.
+      createdIn: {
+        id: repositoryId,
+        read: ({ organization, repository }) => repositoryId.ofParts({ organization, name: repository }),
+        write: (spec, { parts }) => ({ ...spec, organization: parts["organization"]!, repository: parts["name"]! }),
+      },
+      listedIn: {
+        id: repositoryId,
+        read: ({ organization, repository }) => repositoryId.ofParts({ organization, name: repository }),
+        write: (parent, { parts }) => ({ ...parent, organization: parts["organization"]!, repository: parts["name"]! }),
+      },
+      idAfter: () => "unchanged",
+      permissions: ["read", "write-source"],
+      // Opening, editing and closing a pull request proposes changes to the repository's source and merges nothing, so
+      // they need `write-source`, as committing does. A host never deletes a pull request: `remove` refuses.
+      requires: { create: "write-source", get: "read", list: "read", update: "write-source", remove: "write-source" },
+      operations: {},
     }),
   },
 });
