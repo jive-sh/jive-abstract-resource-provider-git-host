@@ -1,5 +1,5 @@
-import { v } from "convex/values";
-import { defineProvider, defineResourceType, segmentedId, type ProviderComponentApi } from "jive-abstract-connector";
+import { v, type Infer } from "convex/values";
+import { caller, connection, defineProvider, defineResourceType, refused, segmentedId, type ProviderComponentApi } from "jive-abstract-connector";
 
 const organizationId = segmentedId({ parts: [{ name: "organization", allowed: /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/ }], ignoresCase: true, reach: "organization" });
 const repositoryId = segmentedId({ parts: [{ name: "organization", allowed: /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/ }, { name: "name", allowed: /^(?!\.{1,2}$)[A-Za-z0-9._-]{1,100}$/ }], ignoresCase: true, reach: "organization" });
@@ -8,6 +8,52 @@ const visibility = v.union(v.literal("public"), v.literal("private"));
 
 /** The host's own lasting ids of a repository and its owner, which a read under a grant pinned to that repository names. */
 const repositoryPin = v.object({ repositoryImmutableId: v.string(), ownerImmutableId: v.string() });
+
+const connectedCaller = v.object({ connection, caller });
+const authorizationRequired = v.object({ status: v.literal("authorizationRequired") });
+const accountMismatch = v.object({ status: v.literal("accountMismatch") });
+const purpose = v.union(v.literal("authentication"), v.literal("signing"));
+
+/** Proposed server hooks. Registration belongs to the organization sign-in, outside caller-directed resource operations. */
+const connectionHooks = {
+  commitIdentity: {
+    args: v.object({ ...connectedCaller.fields, id: v.string(), pin: repositoryPin }),
+    resourceType: "repository",
+    requires: "read",
+    returns: v.union(
+      v.object({ status: v.literal("found"), gitIdentity: v.object({ name: v.string(), email: v.string() }) }),
+      v.object({ status: v.literal("missing") }),
+      v.object({ status: v.literal("identityUnavailable") }),
+      accountMismatch, authorizationRequired, refused,
+    ),
+  },
+  ensureOrganizationSshKey: {
+    args: connectedCaller,
+    resourceType: "repository",
+    returns: v.union(
+      v.object({ status: v.literal("ready") }),
+      v.object({ status: v.literal("conflict"), purpose }),
+      v.object({ status: v.literal("authorizationRequired"), purpose: v.optional(purpose) }),
+      v.object({ status: v.literal("invalidPublicKey") }),
+      v.object({ status: v.literal("unconfirmed"), purpose }),
+      accountMismatch, refused,
+    ),
+  },
+} as const;
+
+/** The installing organization verifies current owner authority, connection, host account and consent on each call. */
+export interface GitHostKeyAuthority {
+  organizationSshKey(input: Infer<typeof connectedCaller>): Promise<
+    { status: "authorized"; accountId: string; publicKey: string } | Infer<typeof authorizationRequired>
+  >;
+}
+
+/** Only the trusted organization can supply its public key. Neither hook accepts a key from a resource caller. */
+export type GitHostConnectionHooks = {
+  [Hook in keyof typeof connectionHooks]: (
+    input: Infer<typeof connectionHooks[Hook]["args"]>,
+  ) => Promise<Infer<typeof connectionHooks[Hook]["returns"]>>;
+};
 
 /** Trusted pipeline issuer metadata supplied by the installed connector. Claim names describe the signed token. */
 export interface GitHostPipelineIdentity {
@@ -35,6 +81,7 @@ export interface GitHostPipelineIdentity {
  */
 export const gitHost = defineProvider({
   kind: "git-host",
+  connectionHooks,
   resourceTypes: {
     organization: defineResourceType({
       module: "organizations",
