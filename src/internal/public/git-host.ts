@@ -1,32 +1,17 @@
 import { v, type Infer } from "convex/values";
-import { caller, connection, defineProvider, defineResourceType, refused, segmentedId, type ProviderComponentApi } from "jive-abstract-connector";
+import { defineProvider, defineResourceType, refused, segmentedId, type ProviderComponentApi } from "jive-abstract-connector";
+import { accountMismatch, authorizationRequired, connectedCaller, repositoryReads } from "./repository-reads";
 
 const organizationId = segmentedId({ parts: [{ name: "organization", allowed: /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/ }], ignoresCase: true, reach: "organization" });
 const repositoryId = segmentedId({ parts: [{ name: "organization", allowed: /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/ }, { name: "name", allowed: /^(?!\.{1,2}$)[A-Za-z0-9._-]{1,100}$/ }], ignoresCase: true, reach: "organization" });
 
 const visibility = v.union(v.literal("public"), v.literal("private"));
 
-/** The host's own lasting ids of a repository and its owner, which a read under a grant pinned to that repository names. */
-const repositoryPin = v.object({ repositoryImmutableId: v.string(), ownerImmutableId: v.string() });
-
-const connectedCaller = v.object({ connection, caller });
-const authorizationRequired = v.object({ status: v.literal("authorizationRequired") });
-const accountMismatch = v.object({ status: v.literal("accountMismatch") });
 const purpose = v.union(v.literal("authentication"), v.literal("signing"));
 
 /** Proposed server hooks. Registration belongs to the organization sign-in, outside caller-directed resource operations. */
 const connectionHooks = {
-  commitIdentity: {
-    args: v.object({ ...connectedCaller.fields, id: v.string(), pin: repositoryPin }),
-    resourceType: "repository",
-    requires: "read",
-    returns: v.union(
-      v.object({ status: v.literal("found"), gitIdentity: v.object({ name: v.string(), email: v.string() }) }),
-      v.object({ status: v.literal("missing") }),
-      v.object({ status: v.literal("identityUnavailable") }),
-      accountMismatch, authorizationRequired, refused,
-    ),
-  },
+  ...repositoryReads,
   ensureOrganizationSshKey: {
     args: connectedCaller,
     resourceType: "repository",
@@ -48,7 +33,7 @@ export interface GitHostKeyAuthority {
   >;
 }
 
-/** Only the trusted organization can supply its public key. Neither hook accepts a key from a resource caller. */
+/** The installing organization binds the caller. No hook accepts a credential or public key from a resource caller. */
 export type GitHostConnectionHooks = {
   [Hook in keyof typeof connectionHooks]: (
     input: Infer<typeof connectionHooks[Hook]["args"]>,
@@ -167,8 +152,11 @@ export const gitHost = defineProvider({
         },
         /** Read-only probe of the connected account's source-write access to the pinned repository. */
         sourceWriteAccess: {
-          args: { repositoryImmutableId: v.string(), ownerImmutableId: v.string() },
-          returns: v.object({ writable: v.boolean() }),
+          // Proposal. A head is proof of current pinned read and write-source on this account.
+          // Without verify, retain the existing read-only check and its exact result.
+          args: { repositoryImmutableId: v.string(), ownerImmutableId: v.string(),
+            verify: v.optional(v.object({ branch: v.string(), providerAccountId: v.string() })) },
+          returns: v.object({ writable: v.boolean(), head: v.optional(v.string()) }),
           requires: "read",
         },
         /** Dispatches the pinned repository's standard caller and returns GitHub's run ID. */
