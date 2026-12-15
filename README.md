@@ -18,8 +18,10 @@ This package is a library with no sign-in and no CLI. Signing in, the gate that 
 | `organization` | Organizations | `organizations` | An organization on the host that owns repositories | `read` (get, list), `administer` (create, update, remove) |
 | `repository` | Repositories | `repositories` | A git repository, created with its default branch protected | `read` (get, list, `archiveLink`, `checkRuns`, `sourceWriteAccess`), `provision` (create), `administer` (update, remove), `write-source` (`dispatchLockPreparation`, `commitSource`) |
 
-An organization's id is its name. A repository's id is `<organization>/<name>`, so a grant on an organization reaches
-every repository in it. A repository is created with force pushes to and deletion of its default branch refused,
+An organization's id is its name. A repository's id is `<organization>/<name>`. The first part identifies the owner.
+Access to the repository requires permission on the repository itself.
+
+A repository is created with force pushes to and deletion of its default branch refused,
 administrators included; where the host's plan can't do that, `create` refuses the repository rather than answering it
 ready. `update` can rename a repository or make it public, so it needs `administer`, which a deploy job is never given.
 
@@ -32,19 +34,23 @@ connector before verifying a token.
 
 ### Check runs
 
-`repositories.checkRuns({ id, ref, pin })` reads every check run the host lists for one ref of the repository. The ref is
-a branch, a tag or a whole commit hash.
+To read check runs, a workflow declares a named `git-host` resource of type `repository` with `read` permission.
+For example, the workflow's Jive organization can bind the name `source` to `acme/site` on its own GitHub connector.
+
+For a direct call on behalf of a CI job, the Jive organization verifies the job and passes the calling repository
+as the grant holder. Here `repository:1234` needs `read` on `acme/site` to get check runs for a branch, tag or
+whole commit hash.
 
 ```ts
 const answer = await ctx.runAction(components.github.repositories.checkRuns, {
   connection,
-  caller: { holder: "workflow:release", organization },
+  caller: { holder: "repository:1234", organization },
   id: "acme/site",
   ref: "f085c979c0f1c2f4fabed816cc5bf7538db2da75",
 });
 // { status: "found", runs: [{ name: "build", status: "completed", conclusion: "success", title: null, summary: null }] }
 // { status: "missing" }: no such repository or commit, or a pinned repository that no longer matches the pin
-// { status: "refused", reason: "workflow:release has no grant of \"read\" on the repository \"acme/site\"" }
+// { status: "refused", reason: "repository:1234 has no grant of \"read\" on the repository \"acme/site\"" }
 ```
 
 Each run has its `name`, the host's own words for its `status` and its `conclusion` (null until it completes), and the
