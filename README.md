@@ -45,25 +45,25 @@ its pull requests.
   has no id yet. When an open pull request from `head` into `base` already exists, `create` answers it `ready` as it
   is and changes nothing.
 - `get({ id })` reads one, open or not. `list({ parent: { organization, repository, head } })` reads the repository's
-  open pull requests, only those from `head` when it is given; like every listing, it needs `read` on `*`.
+  open pull requests, only those from the repository's own branch `head` when it is given. Listing needs `read` on `*`.
 - `update({ id, changes: { title, body, state } })` changes its title or description, or closes (`"closed"`) or reopens
   (`"open"`) it. It never merges.
 - `remove` refuses: a host never deletes a pull request. Close it with `update` instead.
 
-A pull request answers `state` `open`, `closed` or `merged`, and `headCommit`, the commit of its head branch the host
-last saw. Its checks are that commit's check runs, read with `repositories.checkRuns({ id: "acme/site", ref:
-headCommit })`, which needs `read` on the repository. `write-source` is the permission for writing because opening,
-editing and closing a pull request proposes changes to the repository's source, as `commitSource` writes them, and
-merges nothing into it.
+A pull request returns a `state` of `open`, `closed` or `merged` and `headCommit`, the last head commit the host saw.
+Read checks attached to that commit with `repositories.checkRuns({ id: "acme/site", ref: headCommit })` and a repository
+`read` grant. Checks attached to a host-generated merge commit belong to that commit.
+
+In a verified CI call, the organization supplies the calling repository as the grant holder.
 
 ```ts
 const opened = await ctx.runAction(components.github.pullRequests.create, {
   connection,
-  caller: { holder: "workflow:release", organization },
+  caller: { holder: "repository:1234", organization },
   spec: { organization: "acme", repository: "site", head: "fix-links", base: "main", title: "Fix links", body: "", draft: false },
 });
 // { status: "ready", resource: { id: "acme/site/12", number: 12, state: "open", headCommit: "f085c97…", url: "https://…", … } }
-// { status: "refused", reason: "workflow:release has no grant of \"write-source\" on the pullRequest \"acme/site\"" }
+// { status: "refused", reason: "repository:1234 has no grant of \"write-source\" on the pullRequest \"acme/site\"" }
 ```
 
 ### Check runs
