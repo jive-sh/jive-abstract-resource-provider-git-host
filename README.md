@@ -1,4 +1,4 @@
-# jive-abstract-resource-provider-git-host
+# jive-resource-provider-git-host
 
 The Jive resource provider for git hosts. It defines what every git host looks like to Jive: its resource types
 (organizations, the repositories in them and their pull requests), the fields each one takes and returns, the permissions a grant can give
@@ -6,10 +6,10 @@ on it, and the functions a connector exposes for it. A connector for a real syst
 implements it, so an organization's workflows reach every git host the same way, and the Jive app shows the same names
 for these resources on every git host connector's page.
 
-This package is a library with no sign-in and no CLI. Signing in, the gate that checks every call, and the
-`jive-connector` CLI that builds a connector belong to
-[jive-abstract-connector](https://github.com/jive-sh/jive-abstract-connector), which defines `defineProvider` and
-`defineConnector`.
+This package extends [`jive-abstract-resource-provider`](https://www.npmjs.com/package/jive-abstract-resource-provider),
+which provides `defineResourceProvider`, `defineResourceType`, `segmentedId`, and the `jive-resource-provider` CLI.
+Signing in, the gate that checks every call, and `defineConnector` belong to
+[`jive-abstract-connector`](https://github.com/jive-sh/jive-abstract-connector).
 
 ## Resource types
 
@@ -107,10 +107,20 @@ A connector lists this provider with every other provider its account offers, un
 
 ```ts
 import { defineConnector } from "jive-abstract-connector";
-import { gitHost } from "jive-abstract-resource-provider-git-host";
+import { gitHost } from "jive-resource-provider-git-host";
 
 export const connector = defineConnector({ providers: [gitHost], system });
 ```
 
 Its component then exposes `GitHostComponentApi`, and the connector's build fails when the component's functions
 differ from it.
+
+## Developing
+
+```sh
+bun install
+bun run jive:cicd:get-config
+bun run jive:cicd:build
+bun run jive:cicd:audit
+bun run validate
+```
