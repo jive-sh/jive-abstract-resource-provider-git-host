@@ -1,5 +1,6 @@
 import { v } from "convex/values";
-import { defineResourceProvider, defineResourceType, segmentedId, type ProviderComponentApi } from "jive-abstract-resource-provider";
+import { Option } from "effect";
+import { defineResourceProvider, defineResourceType, OPERATION_DEFAULTS, segmentedId, type ComponentName, type ProviderComponentApi } from "jive-abstract-resource-provider";
 
 const organizationId = segmentedId({ parts: [{ name: "organization", allowed: /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/ }], ignoresCase: true, reach: "organization" });
 const repositoryId = segmentedId({ parts: [{ name: "organization", allowed: /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/ }, { name: "name", allowed: /^(?!\.{1,2}$)[A-Za-z0-9._-]{1,100}$/ }], ignoresCase: true, reach: "organization" });
@@ -39,9 +40,8 @@ export interface GitHostPipelineIdentity {
 
 /**
  * A git host: the organizations it has, the repositories in them and their pull requests. A repository is created with
- * its default branch protected against force pushes and deletion, administrators included (Alex, 2026-11-30: "some
- * kind of protected branches setup that occurs when provisioning a code repo"). Where the host's plan refuses that,
- * `create` refuses the repository rather than answering it ready.
+ * its default branch protected against force pushes and deletion, administrators included. Where the host's plan refuses
+ * that, `create` refuses the repository rather than answering it ready.
  */
 export const gitHost = defineResourceProvider({
   kind: "git-host",
@@ -55,9 +55,9 @@ export const gitHost = defineResourceProvider({
       changes: v.object({}),
       parent: v.object({}),
       id: organizationId,
-      createdIn: { id: organizationId, read: ({ name }) => organizationId.ofParts({ organization: name }), write: (spec, { parts }) => ({ ...spec, name: parts["organization"]! }) },
-      listedIn: { id: null, read: () => "everything", write: (parent) => parent },
-      idAfter: () => "unchanged",
+      createdIn: { id: organizationId, readId: ({ name }) => organizationId.fromParts({ organization: name }), write: (spec, { parts }) => ({ ...spec, name: parts.organization }) },
+      listedIn: "everything",
+      idAfterChanges: () => "unchanged",
       permissions: ["read", "administer"],
       requires: { create: "administer", get: "read", list: "read", update: "administer", remove: "administer" },
       operations: {},
@@ -86,17 +86,23 @@ export const gitHost = defineResourceProvider({
       id: repositoryId,
       createdIn: {
         id: repositoryId,
-        read: ({ organization, name }) => repositoryId.ofParts({ organization, name }),
-        write: (spec, { parts }) => ({ ...spec, organization: parts["organization"]!, name: parts["name"]! }),
+        readId: ({ organization, name }) => repositoryId.fromParts({ organization, name }),
+        write: (spec, { parts }) => ({ ...spec, organization: parts.organization, name: parts.name }),
       },
-      listedIn: { id: organizationId, read: ({ organization }) => organizationId.parse(organization), write: (parent, { parts }) => ({ ...parent, organization: parts["organization"]! }) },
-      idAfter: ({ parts }, { name }) => name === undefined ? "unchanged" : repositoryId.ofParts({ organization: parts["organization"]!, name }),
+      listedIn: { id: organizationId, readId: ({ organization }) => organizationId.parseId(organization), write: (parent, { parts }) => ({ ...parent, organization: parts.organization }) },
+      // A name the host can't have answers none, which refuses the update: "unchanged" would let it through on the old id's grant.
+      idAfterChanges: ({ parts }, changes) =>
+        Option.match(Option.fromUndefinedOr(changes.name), {
+          onNone: () => "unchanged",
+          onSome: (name) => repositoryId.fromParts({ organization: parts.organization, name }),
+        }),
       permissions: ["read", "provision", "administer", "write-source"],
       // `update` can rename a repository or make it public, so it is its own permission, never a deploy job's.
       requires: { create: "provision", get: "read", list: "read", update: "administer", remove: "administer" },
       operations: {
         /** A short-lived archive address. A pinned read verifies both immutable IDs and requires a full commit SHA. */
         archiveLink: {
+          ...OPERATION_DEFAULTS,
           args: { ref: v.string(), pin: v.optional(repositoryPin) },
           returns: v.union(
             v.object({ status: v.literal("issued"), url: v.string(), expiresAt: v.union(v.number(), v.null()) }),
@@ -109,6 +115,7 @@ export const gitHost = defineResourceProvider({
          * pinned read verifies both immutable IDs and the repository's current owner and name before it reads.
          */
         checkRuns: {
+          ...OPERATION_DEFAULTS,
           args: { ref: v.string(), pin: v.optional(repositoryPin) },
           returns: v.union(
             v.object({
@@ -130,12 +137,14 @@ export const gitHost = defineResourceProvider({
         },
         /** Read-only probe of the connected account's source-write access to the pinned repository. */
         sourceWriteAccess: {
+          ...OPERATION_DEFAULTS,
           args: { repositoryImmutableId: v.string(), ownerImmutableId: v.string() },
           returns: v.object({ writable: v.boolean() }),
           requires: "read",
         },
         /** Dispatches the pinned repository's standard caller and returns GitHub's run ID. */
         dispatchLockPreparation: {
+          ...OPERATION_DEFAULTS,
           args: { repositoryImmutableId: v.string(), ownerImmutableId: v.string(), branch: v.string(),
             expectedHead: v.string(), package: v.string(), version: v.string() },
           returns: v.union(v.object({ status: v.literal("dispatched"), runId: v.string() }),
@@ -144,6 +153,7 @@ export const gitHost = defineResourceProvider({
         },
         /** Appends one commit to the pinned repository when the branch still has the prepared head. */
         commitSource: {
+          ...OPERATION_DEFAULTS,
           args: {
             repositoryImmutableId: v.string(),
             ownerImmutableId: v.string(),
@@ -199,15 +209,15 @@ export const gitHost = defineResourceProvider({
       // A pull request has no id before it exists, so creating one is decided on the repository it is opened in.
       createdIn: {
         id: repositoryId,
-        read: ({ organization, repository }) => repositoryId.ofParts({ organization, name: repository }),
-        write: (spec, { parts }) => ({ ...spec, organization: parts["organization"]!, repository: parts["name"]! }),
+        readId: ({ organization, repository }) => repositoryId.fromParts({ organization, name: repository }),
+        write: (spec, { parts }) => ({ ...spec, organization: parts.organization, repository: parts.name }),
       },
       listedIn: {
         id: repositoryId,
-        read: ({ organization, repository }) => repositoryId.ofParts({ organization, name: repository }),
-        write: (parent, { parts }) => ({ ...parent, organization: parts["organization"]!, repository: parts["name"]! }),
+        readId: ({ organization, repository }) => repositoryId.fromParts({ organization, name: repository }),
+        write: (parent, { parts }) => ({ ...parent, organization: parts.organization, repository: parts.name }),
       },
-      idAfter: () => "unchanged",
+      idAfterChanges: () => "unchanged",
       permissions: ["read", "write-source"],
       // Opening, editing and closing a pull request proposes changes to the repository's source and merges nothing, so
       // they need `write-source`, as committing does. A host never deletes a pull request: `remove` refuses.
@@ -218,4 +228,4 @@ export const gitHost = defineResourceProvider({
 });
 
 /** The functions a git host connector exposes, as the build checks them. */
-export type GitHostComponentApi<Name extends string | undefined = string | undefined> = ProviderComponentApi<typeof gitHost, Name>;
+export type GitHostComponentApi<Name extends ComponentName = ComponentName> = ProviderComponentApi<typeof gitHost, Name>;
