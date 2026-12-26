@@ -1,9 +1,27 @@
 import { v } from "convex/values";
 import { Option } from "effect";
-import { defineResourceProvider, defineResourceType, OPERATION_DEFAULTS, segmentedId, type ComponentName, type ProviderComponentApi } from "jive-abstract-resource-provider";
+import {
+  defineResourceProvider,
+  defineResourceType,
+  OPERATION_DEFAULTS,
+  segmentedId,
+  type ComponentName,
+  type ProviderComponentApi,
+} from "jive-abstract-resource-provider";
 
-const organizationId = segmentedId({ parts: [{ name: "organization", allowed: /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/ }], ignoresCase: true, reach: "organization" });
-const repositoryId = segmentedId({ parts: [{ name: "organization", allowed: /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/ }, { name: "name", allowed: /^(?!\.{1,2}$)[A-Za-z0-9._-]{1,100}$/ }], ignoresCase: true, reach: "organization" });
+const organizationId = segmentedId({
+  parts: [{ name: "organization", allowed: /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/ }],
+  ignoresCase: true,
+  reach: "organization",
+});
+const repositoryId = segmentedId({
+  parts: [
+    { name: "organization", allowed: /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/ },
+    { name: "name", allowed: /^(?!\.{1,2}$)[A-Za-z0-9._-]{1,100}$/ },
+  ],
+  ignoresCase: true,
+  reach: "organization",
+});
 
 const pullRequestId = segmentedId({
   parts: [
@@ -55,7 +73,11 @@ export const gitHost = defineResourceProvider({
       changes: v.object({}),
       parent: v.object({}),
       id: organizationId,
-      createdIn: { id: organizationId, readId: ({ name }) => organizationId.fromParts({ organization: name }), write: (spec, { parts }) => ({ ...spec, name: parts.organization }) },
+      createdIn: {
+        id: organizationId,
+        readId: ({ name }) => organizationId.fromParts({ organization: name }),
+        write: (spec, { parts }) => ({ ...spec, name: parts.organization }),
+      },
       listedIn: "everything",
       idAfterChanges: () => "unchanged",
       permissions: ["read", "administer"],
@@ -89,7 +111,11 @@ export const gitHost = defineResourceProvider({
         readId: ({ organization, name }) => repositoryId.fromParts({ organization, name }),
         write: (spec, { parts }) => ({ ...spec, organization: parts.organization, name: parts.name }),
       },
-      listedIn: { id: organizationId, readId: ({ organization }) => organizationId.parseId(organization), write: (parent, { parts }) => ({ ...parent, organization: parts.organization }) },
+      listedIn: {
+        id: organizationId,
+        readId: ({ organization }) => organizationId.parseId(organization),
+        write: (parent, { parts }) => ({ ...parent, organization: parts.organization }),
+      },
       // A name the host can't have answers none, which refuses the update: "unchanged" would let it through on the old id's grant.
       idAfterChanges: ({ parts }, changes) =>
         Option.match(Option.fromUndefinedOr(changes.name), {
@@ -120,16 +146,18 @@ export const gitHost = defineResourceProvider({
           returns: v.union(
             v.object({
               status: v.literal("found"),
-              runs: v.array(v.object({
-                name: v.string(),
-                /** The host's word for where the run is: `queued`, `in_progress`, `completed` and the like. */
-                status: v.string(),
-                /** The host's word for how a completed run ended (`success`, `failure`, `cancelled` and the like); null before. */
-                conclusion: v.union(v.string(), v.null()),
-                /** The run's own one-line report and summary of its result, when it gives them. */
-                title: v.union(v.string(), v.null()),
-                summary: v.union(v.string(), v.null()),
-              })),
+              runs: v.array(
+                v.object({
+                  name: v.string(),
+                  /** The host's word for where the run is: `queued`, `in_progress`, `completed` and the like. */
+                  status: v.string(),
+                  /** The host's word for how a completed run ended (`success`, `failure`, `cancelled` and the like); null before. */
+                  conclusion: v.union(v.string(), v.null()),
+                  /** The run's own one-line report and summary of its result, when it gives them. */
+                  title: v.union(v.string(), v.null()),
+                  summary: v.union(v.string(), v.null()),
+                }),
+              ),
             }),
             v.object({ status: v.literal("missing") }),
           ),
@@ -145,10 +173,19 @@ export const gitHost = defineResourceProvider({
         /** Dispatches the pinned repository's standard caller and returns GitHub's run ID. */
         dispatchLockPreparation: {
           ...OPERATION_DEFAULTS,
-          args: { repositoryImmutableId: v.string(), ownerImmutableId: v.string(), branch: v.string(),
-            expectedHead: v.string(), package: v.string(), version: v.string() },
-          returns: v.union(v.object({ status: v.literal("dispatched"), runId: v.string() }),
-            v.object({ status: v.literal("conflict") }), v.object({ status: v.literal("missing") })),
+          args: {
+            repositoryImmutableId: v.string(),
+            ownerImmutableId: v.string(),
+            branch: v.string(),
+            expectedHead: v.string(),
+            package: v.string(),
+            version: v.string(),
+          },
+          returns: v.union(
+            v.object({ status: v.literal("dispatched"), runId: v.string() }),
+            v.object({ status: v.literal("conflict") }),
+            v.object({ status: v.literal("missing") }),
+          ),
           requires: "write-source",
         },
         /** Appends one commit to the pinned repository when the branch still has the prepared head. */

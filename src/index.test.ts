@@ -172,7 +172,11 @@ describe("what a grant on a git host is checked against", () => {
     expect(listedIn.id).toBe(repository.id);
     expect(listedIn.readId({ organization: "Acme", repository: "Site" })).toEqual(Option.some(site));
     expect(listedIn.readId({ organization: "Acme", repository: "Site", head: "fix" })).toEqual(Option.some(site));
-    expect(listedIn.write({ organization: "other", repository: "other", head: "fix" }, site)).toEqual({ organization: "Acme", repository: "Site", head: "fix" });
+    expect(listedIn.write({ organization: "other", repository: "other", head: "fix" }, site)).toEqual({
+      organization: "Acme",
+      repository: "Site",
+      head: "fix",
+    });
     for (const name of badOrganizations) {
       expect(createdIn.readId({ organization: name, repository: "site", ...newPull })).toEqual(Option.none());
       expect(listedIn.readId({ organization: name, repository: "site" })).toEqual(Option.none());
